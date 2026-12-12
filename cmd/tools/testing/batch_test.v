@@ -285,6 +285,8 @@ fn test_units_keep_native_compiler_directives_apart() ! {
 		'd_test.v': 'module util\n#flag -I @VEXEROOT/mocks/a\n#flag -lm\nfn test_d() {}\n'
 		'e_test.v': 'module util\n#flag -DVTEST_FEATURE\nfn test_e() {}\n'
 		'f_test.v': 'module util\nfn test_f() {}\n'
+		'g_test.v': 'module util\n@[console]\nfn test_g() {}\n'
+		'h_test.v': 'module util\n@[noinit]\nstruct Example {}\nfn test_h() {}\n'
 	}
 	mut paths := []string{}
 	for name, source in files {
@@ -303,6 +305,8 @@ fn test_units_keep_native_compiler_directives_apart() ! {
 		paths[2],
 		paths[3],
 		paths[4],
+		paths[6],
+		paths[7],
 	]
 }
 

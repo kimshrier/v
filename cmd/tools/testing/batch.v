@@ -236,8 +236,8 @@ const test_batch_suite_hooks = ['testsuite_begin', 'testsuite_end']
 
 // Native directives and exports affect the whole binary, including other files of
 // an internal test module. For example, a test's `#flag -D` can change a sibling's C code.
-const test_batch_native_markers = ['#flag', '#include', '#pkgconfig', '#define', '#undef', '@[export',
-	'@[noinit]', '@[console]', '@[windows_stdcall]']
+const test_batch_native_directives = ['#flag', '#include', '#pkgconfig', '#define', '#undef']
+const test_batch_native_attributes = ['@[export', '@[noinit]', '@[console]', '@[windows_stdcall]']
 
 struct TestBatchCandidate {
 	key    string
@@ -485,7 +485,8 @@ fn (ts &TestSession) test_batch_candidate(file string, skipped map[string]bool, 
 	// Process state can leak even when a test saves some of it and defers cleanup.
 	if test_batch_process_identifiers.any(source_mentions_word(source, it))
 		|| test_batch_excluded_markers.any(source_contains_marker(source, it))
-		|| test_batch_native_markers.any(source.contains(it)) {
+		|| (source.contains_u8(`#`) && test_batch_native_directives.any(source.contains(it)))
+		|| (source.contains_u8(`@`) && test_batch_native_attributes.any(source.contains(it))) {
 		return none
 	}
 	if !ts.test_batch_directives_allow(source) {
@@ -507,9 +508,11 @@ fn (ts &TestSession) test_batch_candidate(file string, skipped map[string]bool, 
 		// A test that says `module main` is compiled with the other `main` sources of
 		// its directory, one without a module clause is not; their batches differ.
 		module_name = if module_name == 'main' { 'main with its directory' } else { 'main' }
-		group := vtest.test_import_group(source)
-		if group != '' {
-			module_name += '\nimports of the ${group}'
+		if source.contains('import ') {
+			group := vtest.test_import_group(source)
+			if group != '' {
+				module_name += '\nimports of the ${group}'
+			}
 		}
 	}
 	names := test_file_top_level_names(lines)
@@ -755,7 +758,10 @@ fn test_file_const_names(lines []string) []string {
 fn source_contains_marker(source string, marker string) bool {
 	mut start := 0
 	for {
-		idx := source.index_after(marker, start) or { return false }
+		idx := source.index_after_(marker, start)
+		if idx < 0 {
+			return false
+		}
 		if idx == 0 || !is_test_ident_char(source[idx - 1]) {
 			return true
 		}
@@ -769,7 +775,10 @@ fn source_contains_marker(source string, marker string) bool {
 fn source_mentions_word(source string, word string) bool {
 	mut start := 0
 	for {
-		idx := source.index_after(word, start) or { return false }
+		idx := source.index_after_(word, start)
+		if idx < 0 {
+			return false
+		}
 		before_ok := idx == 0 || !is_test_ident_char(source[idx - 1])
 		end := idx + word.len
 		after_ok := end >= source.len || !is_test_ident_char(source[end])
@@ -906,6 +915,9 @@ fn test_file_module(lines []string) string {
 	return ''
 }
 
+const test_declaration_keywords = ['fn ', 'const ', 'struct ', 'union ', 'enum ', 'type ', 'interface ',
+	'__global ']
+
 // test_file_top_level_names lists the declarations that would collide
 // with a declaration of the same name in another file of the module: functions
 // (methods as `Receiver.name`), constants, types and globals. Only declarations
@@ -939,7 +951,7 @@ fn test_file_top_level_names(lines []string) []string {
 			line = line[4..]
 		}
 		mut keyword := ''
-		for kw in ['fn ', 'const ', 'struct ', 'union ', 'enum ', 'type ', 'interface ', '__global '] {
+		for kw in test_declaration_keywords {
 			if line.starts_with(kw) {
 				keyword = kw
 				break
