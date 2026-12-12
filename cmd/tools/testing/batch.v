@@ -279,12 +279,13 @@ fn (batch &TestBatch) fits(candidate TestBatchCandidate) bool {
 		return false
 	}
 	for name in candidate.names {
-		if name in test_batch_suite_hooks || test_batch_renamed_type_name(name, candidate.names)
+		if name !in batch.names || name in test_batch_suite_hooks
+			|| test_batch_renamed_type_name(name, candidate.names)
 			|| test_batch_renamed_value_name(name, candidate.consts)
 			|| batch.renames_const_of(candidate, name) {
 			continue
 		}
-		if name in batch.names && !(name.starts_with('test_')
+		if !(name.starts_with('test_')
 			&& candidate.source.count(name) == 1 && source_mentions_word(candidate.source, name)) {
 			return false
 		}
@@ -512,7 +513,7 @@ fn (ts &TestSession) test_batch_candidate(file string, skipped map[string]bool, 
 		}
 	}
 	names := test_file_top_level_names(lines)
-	mut words := test_file_const_names(lines)
+	mut words := if source.contains('const') { test_file_const_names(lines) } else { []string{} }
 	// A type named with one capital letter is spelled like a generic parameter of
 	// another file (`struct T` and `fn f[T]()`), which then names the type.
 	words << names.filter(it.len == 1 && it[0].is_capital())
@@ -533,7 +534,11 @@ fn (ts &TestSession) test_batch_candidate(file string, skipped map[string]bool, 
 		} +
 			'\nvflags ' + vflags +
 			if ts.adds_enable_globals(real_file) { '\nglobals' } else { '' } +
-			if test_file_retries(lines) { '\nretry' } else { '' }
+			if source.contains('// vtest retry:') && test_file_retries(lines) {
+				'\nretry'
+			} else {
+				''
+			}
 		names:       names
 		consts:      words
 		module_test: module_test
@@ -923,6 +928,10 @@ fn test_file_top_level_names(lines []string) []string {
 			if ident != '' {
 				names << ident
 			}
+			continue
+		}
+		// Only a declaration block can contribute an indented name.
+		if raw_line.len == 0 || (!raw_line[0].is_letter() && raw_line[0] != `_`) {
 			continue
 		}
 		mut line := raw_line
