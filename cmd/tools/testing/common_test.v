@@ -38,6 +38,31 @@ fn test_scan_test_build_inputs_finds_only_possible_shared_compiler_users() {
 	assert missing !in reused.sources
 }
 
+fn test_autofree_warmup_uses_only_selected_runnable_files() {
+	probe := "fn test_probe() { _ = os.exec([@VEXE, '-autofree', 'probe.v']) }"
+	sources := {
+		'ordinary_test.v': 'fn test_ordinary() {}'
+		'skipped_test.v':  probe
+		'disabled_test.v': '// vtest build: true\n// vtest build: false\n' + probe
+		'optional_test.v': '// vtest build: enabled?\n' + probe
+		'selected_test.v': probe
+	}
+	mut session := TestSession{
+		skip_files:        [os.real_path('skipped_test.v')]
+		build_environment: build_constraint.new_environment([], [])
+	}
+	// Shard sources can include files that VTEST_ONLY removed from the run.
+	files := ['ordinary_test.v', 'skipped_test.v', 'disabled_test.v', 'optional_test.v']
+	inputs := scan_test_build_inputs(files, find_autofree: true, sources: sources)
+	assert inputs.autofree_candidates.len == 3
+	assert !session.needs_autofree_compiler(inputs.autofree_candidates)
+	session.build_environment = build_constraint.new_environment([], ['enabled'])
+	assert session.needs_autofree_compiler(inputs.autofree_candidates)
+	selected := scan_test_build_inputs(['selected_test.v'], find_autofree: true, sources: sources)
+	assert session.needs_autofree_compiler(selected.autofree_candidates)
+	assert scan_test_build_inputs(files, sources: sources).autofree_candidates.len == 0
+}
+
 fn test_shared_v3_preparation_requires_two_unskipped_candidates() {
 	root := os.join_path(os.vtmp_dir(), 'shared_v3_builders_${os.getpid()}')
 	os.mkdir(root)!

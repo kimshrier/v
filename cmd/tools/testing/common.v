@@ -996,6 +996,7 @@ pub fn (mut ts TestSession) test_with_sources(sources map[string]string) {
 			&& (os.getenv(shared_v3_env) == '' || os.getenv(shared_v3_ownership_env) == '')
 		inputs := scan_test_build_inputs(remaining_files,
 			find_shared_v3:   find_shared_v3
+			find_autofree:    list == none && 'self_msan_compiler' in ts.custom_defines
 			remember_sources: remember_paths
 			sources:          sources
 		)
@@ -1014,6 +1015,9 @@ pub fn (mut ts TestSession) test_with_sources(sources map[string]string) {
 		}
 		os.rmdir_all(ts.vtmp_dir) or {}
 		exit(0)
+	}
+	if ts.needs_autofree_compiler(build_inputs.autofree_candidates) {
+		warm_autofree_compiler(ts.vexe)
 	}
 	ts.prepare_shared_v3(build_inputs.shared_v3_candidates)
 	// The pool works on units: a single file, or a batch of the tests of one module.
@@ -2224,7 +2228,37 @@ fn find_started_redis_on_default_port(process_lines []string) !string {
 	return error('could not find a redis-server process, that serves the default port 6379')
 }
 
+fn (ts &TestSession) needs_autofree_compiler(candidates map[string]string) bool {
+	for file, constraint in candidates {
+		if os.real_path(file) in ts.skip_files {
+			continue
+		}
+		if constraint == '' || (ts.build_environment.eval(constraint) or { false }) {
+			return true
+		}
+	}
+	return false
+}
+
+// The MemorySanitizer launcher builds the ownership compiler with Clang -O2.
+// Warm it before the workers start so the build cannot exhaust a test's timeout.
+fn warm_autofree_compiler(vexe string) {
+	dir := os.join_path(os.vtmp_dir(), 'vtest_self_autofree_${os.getpid()}')
+	os.mkdir_all(dir) or { return }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	probe := os.join_path(dir, 'probe.v')
+	os.write_file(probe, 'fn main() {}\n') or { return }
+	// The C output is enough: only the delegated compiler is wanted from this call.
+	res := os.exec([vexe, '-autofree', '-gc', 'none', '-o', os.join_path(dir, 'probe.c'), probe])
+	if res.exit_code != 0 {
+		eprintln('warning: could not build the ownership compiler before the tests:\n${res.output}')
+	}
+}
+
 struct TestBuildInputs {
+	autofree_candidates  map[string]string
 	constraints          []string
 	shared_v3_candidates []string
 mut:
@@ -2233,6 +2267,7 @@ mut:
 
 @[params]
 struct TestBuildScanOptions {
+	find_autofree    bool
 	find_shared_v3   bool
 	remember_sources bool
 	sources          map[string]string
@@ -2243,6 +2278,7 @@ struct TestBuildScanOptions {
 fn scan_test_build_inputs(files []string, options TestBuildScanOptions) TestBuildInputs {
 	mut constraints := []string{}
 	mut shared_v3_candidates := []string{}
+	mut autofree_candidates := map[string]string{}
 	mut sources := map[string]string{}
 	for file in files {
 		text := options.sources[file] or { os.read_file(file) or { continue } }
@@ -2251,6 +2287,9 @@ fn scan_test_build_inputs(files []string, options TestBuildScanOptions) TestBuil
 		}
 		if options.find_shared_v3 && text.contains(shared_v3_source_marker) {
 			shared_v3_candidates << file
+		}
+		if options.find_autofree && test_file_starts_autofree_compiler(text) {
+			autofree_candidates[file] = test_details_from_lines(text.split_into_lines()).vbuild
 		}
 		if !text.contains('// vtest build:') {
 			continue
@@ -2264,6 +2303,7 @@ fn scan_test_build_inputs(files []string, options TestBuildScanOptions) TestBuil
 	return TestBuildInputs{
 		constraints:          constraints
 		shared_v3_candidates: shared_v3_candidates
+		autofree_candidates:  autofree_candidates
 		sources:              sources
 	}
 }
