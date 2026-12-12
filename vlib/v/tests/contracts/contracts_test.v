@@ -10,7 +10,7 @@ fn contract_runtime_probe(name string, source string, flags []string) !os.Result
 	path := os.join_path(dir, 'main.v')
 	output := os.join_path(dir, 'program' + if os.user_os() == 'windows' { '.exe' } else { '' })
 	os.write_file(path, source)!
-	mut args := ['-nocache', '-gc', 'none']
+	mut args := ['-gc', 'none']
 	args << flags
 	args << ['-o', output, path]
 	built := cmdexec.run_in_merged_with_env(contract_vexe, args, '', {
@@ -229,6 +229,7 @@ fn main() { checked(false) }
 }
 
 fn test_postconditions_do_not_run_during_panic_unwinding() ! {
+	// Keep recovery independent of panic frames enabled by cached modules.
 	result := contract_runtime_probe('panic', "fn interrupted(value int) int
 ensures false
 {
@@ -250,7 +251,7 @@ fn main() {
     attempt(2)
     println('after recovery')
 }
-", [])!
+", ['-nocache'])!
 	assert result.exit_code == 0, result.output
 	assert result.output.trim_space() == 'user cleanup\nrecovered: interrupted\nuser cleanup\nrecovered: interrupted\nafter recovery'
 }
@@ -279,7 +280,7 @@ fn test_production_builds_still_type_check_contracts() ! {
 fn main() { println(checked(1)) }
 ')!
 		for flags in [([]string{}), ['-prod']] {
-			mut args := ['-nocache', '-check']
+			mut args := ['-no-builtin', '-check']
 			args << flags
 			args << path
 			checked := cmdexec.run_in_merged_with_env(contract_vexe, args, '', {
@@ -341,7 +342,7 @@ fn checked(value int) Maybe ensures true { return value }
 	for source, message in cases {
 		os.write_file(path, source + '\nfn main() {}\n')!
 		for flags in [([]string{}), ['-prod']] {
-			mut args := ['-nocache', '-check']
+			mut args := ['-no-builtin', '-check']
 			args << flags
 			args << path
 			checked := cmdexec.run_in_merged_with_env(contract_vexe, args, '', {
