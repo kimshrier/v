@@ -33,6 +33,59 @@ fn run_arm64_with_module(name string, source string, module_source string) []str
 	return run.output.trim_space().split_into_lines()
 }
 
+fn test_globals_start_with_the_results_of_their_field_defaults() {
+	$if macos && arm64 {
+		assert run_arm64_with_module('global_defaults', 'module main
+
+import shapes
+
+struct Inner {
+	depth int = default_depth()
+}
+
+struct Settings {
+	number int = default_number()
+	inner  Inner
+	jobs   chan int
+}
+
+__global settings Settings
+__global rows [2]Inner
+__global row shapes.Row
+
+fn default_number() int {
+	return helper() + 1
+}
+
+fn helper() int {
+	return 41
+}
+
+fn default_depth() int {
+	return 7
+}
+
+fn main() {
+	println(settings.number)
+	println(settings.inner.depth)
+	println(settings.jobs.cap)
+	println(rows[1].depth)
+	println(row.size)
+}
+', 'module shapes
+
+pub struct Row {
+pub:
+	size int = default_size()
+}
+
+fn default_size() int {
+	return 12
+}
+') == ['42', '7', '0', '7', '12']
+	}
+}
+
 fn test_rows_of_nested_fixed_arrays_are_assigned_by_value() {
 	$if macos && arm64 {
 		assert run_arm64('rows', "struct Matrix {

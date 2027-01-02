@@ -78,6 +78,45 @@ fn (b &Builder) native_const_requires_storage(id flat.NodeId, module_name string
 	return required
 }
 
+// native_global_has_default tells whether a global without an initializer starts as more than zeros.
+fn (mut b Builder) native_global_has_default(field flat.Node, module_name string) bool {
+	if flat.source_type_shape(field.typ).has(.array_type) {
+		return true
+	}
+	return b.starts_as_more_than_zeros(field.typ, b.resolve_struct_storage_type(field.typ, module_name), 0)
+}
+
+// starts_as_more_than_zeros looks for declared defaults, arrays, maps and channels in a struct and those inside it.
+fn (b &Builder) starts_as_more_than_zeros(type_name_id u32, typ TypeID, depth int) bool {
+	shape := flat.source_type_shape(type_name_id)
+	if shape.has(.pointer) || shape.has(.option_type) || shape.has(.result_type) {
+		return false
+	}
+	if shape.has(.array_type) || shape.has(.map_type) || shape.has(.channel_type) {
+		return depth > 0
+	}
+	if typ <= 0 || typ >= b.m.type_store.types.len || depth > 16 {
+		return false
+	}
+	info := b.m.type_store.types[typ]
+	if info.kind == .array_t && b.is_fixed_array_type_name(type_name_id) {
+		return b.starts_as_more_than_zeros(b.fixed_array_elem_type_name(type_name_id), info.elem_type, depth + 1)
+	}
+	if info.kind != .struct_t || !b.default_struct_types[typ] {
+		return false
+	}
+	for index, name in info.field_names {
+		if '${typ}.${name}' in b.struct_field_defaults {
+			return true
+		}
+		if index < info.fields.len
+			&& b.starts_as_more_than_zeros(b.field_type_name(type_name_id, name), info.fields[index], depth + 1) {
+			return true
+		}
+	}
+	return false
+}
+
 fn (mut b Builder) register_native_initializers() {
 	mut module_name := 'main'
 	mut cache := map[int]bool{}
@@ -95,7 +134,7 @@ fn (mut b Builder) register_native_initializers() {
 			field_id := b.a.child(&node, index)
 			field := b.a.node(field_id)
 			if field.value.starts_with('C.') || (field.children_count == 0
-				&& (node.kind != .global_decl || !flat.source_type_shape(field.typ).has(.array_type))) {
+				&& (node.kind != .global_decl || !b.native_global_has_default(*field, module_name))) {
 				continue
 			}
 			name := native_global_name(module_name, field.value)

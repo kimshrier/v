@@ -144,15 +144,19 @@ fn (mut b Builder) build_native_global_initializers(node flat.Node) {
 }
 
 fn (mut b Builder) build_native_global_initializer(field flat.Node) {
-	if field.children_count == 0 && !flat.source_type_shape(field.typ).has(.array_type) {
-		return
-	}
 	name := native_global_name(b.cur_module, field.value)
 	if name in ['g_main_argc', 'g_main_argv'] {
 		// main's native entry already saved the process arguments here.
 		return
 	}
 	addr := b.global_vars[name] or { return }
+	if field.children_count == 0 && !flat.source_type_shape(field.typ).has(.array_type) {
+		// The fields of a struct may have defaults that are not zero, and channels never are.
+		if value := b.nested_struct_default_value(field.typ, b.deref_type(addr)) {
+			b.emit2(.store, b.void_type, value, addr)
+		}
+		return
+	}
 	if field.children_count == 0 {
 		// A zero-filled header lacks the element stride needed by the first append.
 		elem := flat.source_type_syntax(field.typ).raw_base()

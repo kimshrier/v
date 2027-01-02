@@ -2603,11 +2603,17 @@ fn enqueue_initializer_calls(a &flat.FlatAst, collector CallCollector, fn_decls 
 			.const_decl, .global_decl {
 				for i in 0 .. node.children_count {
 					field := a.child_node(&node, i)
-					if field.children_count == 0 {
-						continue
-					}
 					calls.clear()
-					if uses_generics || !collector.detect_generics {
+					if field.children_count == 0 {
+						if node.kind != .global_decl {
+							continue
+						}
+						// The backends start such a global with the defaults of its fields.
+						typ := collector.value_type_in_source(field.typ, field, imports)
+						mut active_defaults := map[u64]bool{}
+						collector.collect_value_struct_default_calls(typ, cur_module, imports, mut active_defaults, mut calls)
+						uses_generics = uses_generics || (collector.detect_generics && generic_default_marker in calls)
+					} else if uses_generics || !collector.detect_generics {
 						collector.collect_calls(field, cur_module, imports, '', u32(0), mut calls)
 					} else {
 						uses_generics = collector.collect_calls_with_generic_usage(field, cur_module, imports, '', u32(0), mut calls)

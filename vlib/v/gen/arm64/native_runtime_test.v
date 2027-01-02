@@ -35,6 +35,32 @@ fn main() {
 	}
 }
 
+fn test_native_globals_start_with_the_defaults_of_their_fields() {
+	$if macos && arm64 {
+		run_native_runtime_fixture('global_defaults', 'module main
+fn C.exit(int)
+struct Inner { depth int = 7 }
+struct Defaults {
+mut:
+	number int = 3
+	text   string = "abc"
+	inner  Inner
+	target &int = unsafe { nil }
+	maybe  ?int
+}
+struct Zeros { number int ratio f64 }
+__global global_defaults Defaults
+__global global_zeros Zeros
+fn main() {
+	if global_defaults.number != 3 || global_defaults.inner.depth != 7 { C.exit(1) }
+	if global_defaults.text != "abc" { C.exit(2) }
+	if global_defaults.target != unsafe { nil } || global_defaults.maybe != none { C.exit(3) }
+	if global_zeros.number != 0 || global_zeros.ratio != 0 { C.exit(4) }
+}
+')
+	}
+}
+
 fn test_native_module_globals_and_initializers_follow_dependencies() {
 	$if macos && arm64 {
 		result := native_runtime_fixture_result('module_globals', [

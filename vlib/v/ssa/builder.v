@@ -21284,6 +21284,18 @@ fn (mut b Builder) default_field_value(struct_name_id u32, field_name string, ze
 			return b.m.add_instr(.call, b.cur_block, b.map_type, args)
 		}
 	}
+	if field_shape.has(.channel_type) && !field_shape.has(.pointer) && !field_shape.has(.option_type)
+		&& !field_shape.has(.result_type) && b.target_lowers_atomics() {
+		// As in C, an omitted channel has no buffer, but it is there.
+		channel_node := flat.Node{
+			kind:         .struct_init
+			source_value: field_type_source_id_5
+			typ:          field_type_source_id_5
+		}
+		if channel := b.build_channel_init(channel_node) {
+			return channel
+		}
+	}
 	if field_type_source_id_5 != 0 {
 		storage_type := b.struct_field_storage_type(struct_name_id, field_name) or { b.resolve_type(field_type_source_id_5) }
 		if value := b.nested_struct_default_value(field_type_source_id_5, storage_type) {

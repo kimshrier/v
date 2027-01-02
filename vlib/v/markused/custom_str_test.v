@@ -389,6 +389,64 @@ fn test_optional_struct_zero_seeds_imported_default_helper() {
 	assert used['defaults.default_value']
 }
 
+fn test_global_without_initializer_seeds_its_field_defaults() {
+	a, tc := parse_checked_two_file_source('global_field_default_calls', '@[has_globals]
+module main
+
+import defaults
+
+struct Inner {
+	depth int = default_depth()
+}
+
+struct Settings {
+	number int = default_number()
+	inner  Inner
+}
+
+struct Target {
+	number int = unreached()
+}
+
+__global settings Settings
+__global rows [2]defaults.Row
+__global target &Target
+
+fn default_number() int {
+	return number_helper()
+}
+
+fn number_helper() int {
+	return 41
+}
+
+fn default_depth() int {
+	return 7
+}
+
+fn unreached() int {
+	return 1
+}
+
+fn main() {}
+', 'defaults/defaults.v', 'module defaults
+
+pub struct Row {
+	size int = default_size()
+}
+
+fn default_size() int {
+	return 12
+}
+')
+	used := mark_used(a, tc)
+	assert used['default_number']
+	assert used['number_helper']
+	assert used['default_depth']
+	assert used['defaults.default_size']
+	assert !used['unreached']
+}
+
 fn test_prelude_global_initializer_seeds_calls_and_c_externs() {
 	mut a, mut tc := parse_checked_prelude_user_source('prelude_global_initializer', 'hidden/hidden.c.v', 'module hidden
 
